@@ -9,9 +9,9 @@ The rate is 0.07 × the series' fee_multiplier for takers, and a share of that f
 - "balance" (https://docs.kalshi.com/getting_started/fee_rounding): the trade fee is
   the model fee rounded up to $0.000001. The balance change (revenue − trade fee) is then
   floored to the member's precision, $0.0001 for direct members or $0.01 for FCM-cleared
-  members, so the "rounding fee" also absorbs principal that is off that grid. Rounding
-  fees accumulate per order and are rebated in whole precision increments, never pushing
-  a fill's net fee below zero (`OrderFees`).
+  members, so the "rounding fee" also absorbs principal that is off that grid. Kalshi
+  rebates an order's accumulated rounding fees in whole increments; charging each fill
+  alone, as here, is never cheaper.
 
 Prices and counts are the fixed-point integers of `kalshi.models`. Fees are returned in
 micro-dollars ($0.000001), the finest unit Kalshi uses. Confirm member precision from
@@ -33,11 +33,6 @@ FCM_MEMBER = 10_000  # $0.01
 CENT = 10_000
 
 
-def _check_precision(precision: int) -> None:
-    if not isinstance(precision, int) or precision <= 0:
-        raise ValueError(f"precision must be a positive int of micro-dollars, got {precision!r}")
-
-
 def fee(
     price: int | np.ndarray,
     count: int | np.ndarray,
@@ -48,7 +43,8 @@ def fee(
     maker: bool = False,
 ) -> int | np.ndarray:
     """Net fee in micro-dollars for single-fill orders (vectorized over price/count/buy)."""
-    _check_precision(precision)
+    if not isinstance(precision, int) or precision <= 0:
+        raise ValueError(f"precision must be a positive int of micro-dollars, got {precision!r}")
     p, c = np.asarray(price), np.asarray(count)
     if p.dtype.kind not in "iu" or c.dtype.kind not in "iu":
         raise TypeError("price and count must be integer fixed-point units, parsed from strings")
@@ -75,25 +71,3 @@ def fee(
         return int(net)
     return net if wide else net.astype(np.int64)
 
-
-class OrderFees:
-    """Per-order fee state: Kalshi's 2026 rounding accumulator across an order's fills.
-    Under "cent" rounding each fill is independent and nothing accumulates."""
-
-    def __init__(self, *, terms: FeeTerms, precision: int):
-        _check_precision(precision)
-        self.terms, self._precision = terms, precision
-        self.accumulated = 0  # rounding fees not yet rebated, micro-dollars
-
-    def fill(self, price: int, count: int, *, buy: bool, maker: bool) -> int:
-        """Record one fill; return its net fee in micro-dollars (after any rebate)."""
-        gross = fee(price, count, buy=buy, maker=maker, terms=self.terms,
-                    precision=self._precision)
-        if self.terms.rounding != "balance":
-            return gross
-        trade = fee(price, count, buy=buy, maker=maker, terms=self.terms, precision=1)
-        self.accumulated += gross - trade  # this fill's rounding fee
-        p = self._precision  # rebates come in whole increments, never exceeding this fill's fee
-        rebate = min(self.accumulated // p, gross // p) * p
-        self.accumulated -= rebate
-        return gross - rebate

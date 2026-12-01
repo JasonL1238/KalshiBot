@@ -24,9 +24,9 @@ AI_LINE = re.compile("|".join(f"(?:{p})" for p in _patterns("ai-attribution.txt"
 LINK = re.compile(r"\]\(([^)#\s]+)")
 MAP_ROW = re.compile(r"^\|\s*\[?`?([^`|\]\s]+)`?\]?", re.M)  # first cell of a table row
 LAYERS = {  # package -> packages it must never import (directly or transitively)
-    "kalshibot.research": ("kalshibot.execution",),
-    "kalshibot.execution": ("kalshibot.research",),
-    "kalshibot.strategies": ("kalshibot.research", "kalshibot.execution"),
+    "kalshibot.kalshi": ("kalshibot.data", "kalshibot.strategies", "kalshibot.backtest"),
+    "kalshibot.data": ("kalshibot.strategies", "kalshibot.backtest"),
+    "kalshibot.strategies": ("kalshibot.data", "kalshibot.backtest"),
 }
 
 
@@ -83,9 +83,9 @@ def test_every_agent_doc_is_linked_from_its_parent():
 
 
 def test_every_code_file_is_in_a_map():
-    """Each .py file and code directory under src/ and benchmarks/ has a map row in the
-    nearest AGENTS.md above it. Directories with their own AGENTS.md are covered above."""
-    code_dirs = {p.parent for top in ("src", "benchmarks") for p in (ROOT / top).rglob("*.py")}
+    """Each .py file and code directory under src/ has a map row in the nearest AGENTS.md
+    above it. Directories with their own AGENTS.md are covered above."""
+    code_dirs = {p.parent for p in (ROOT / "src").rglob("*.py")}
     for folder in sorted(code_dirs):
         doc = nearest_doc(folder)
         for child in sorted(folder.iterdir()):
@@ -161,7 +161,7 @@ def test_only_the_repo_gitignore_ignores_files():
     outside = ignored() - ignored("-c", "core.excludesFile=/dev/null")
     assert outside <= (set() if has_commits() else {".gitignore"}), f"ignored globally: {outside}"
     swallowed = git("ls-files", "-oi", "--exclude-standard", "--directory", "--", "src", "tests",
-                    "docs", "benchmarks", ".githooks", ".github").split()
+                    "docs", ".githooks", ".github").split()
     junk = re.compile(r"(^|/)(__pycache__/|\.DS_Store$)|\.py[cod]$")
     real = [p for p in swallowed if not junk.search(p)
             and (p.endswith("/") or p.endswith((".py", ".md", ".toml", ".yml", ".txt")))]
@@ -210,9 +210,9 @@ def imported_names(source: str, package: str) -> set[str]:
 
 
 def test_imported_names_resolves_nested_and_relative_imports():
-    source = "def f():\n    from .. import research\n    from ..research.x import y\n"
-    assert {"kalshibot.research", "kalshibot.research.x"} <= imported_names(
-        source, "kalshibot.execution")
+    source = "def f():\n    from .. import backtest\n    from ..backtest.x import y\n"
+    assert {"kalshibot.backtest", "kalshibot.backtest.x"} <= imported_names(
+        source, "kalshibot.strategies")
 
 
 def test_runtime_dependencies_match_imports():

@@ -1,4 +1,4 @@
-"""Fixed-point units and the order book shared by recording, research, and execution.
+"""Fixed-point units and the order book shared by recording and backtesting.
 
 Kalshi sends prices as dollar strings with up to 4 decimals ("0.5600") and sizes as
 strings with up to 2 decimals ("61.04"; contracts can be fractional). Floats can't hold
@@ -70,7 +70,7 @@ class BookSide:
 
     `apply`/`set`/`size_at` are O(1). `best` is O(1): `int.bit_length` on a summary word
     over 157 64-bit words. Memory is a small fixed bitmap plus a dict entry per level.
-    The choice and its alternatives are measured in docs/EXECUTION.md.
+    Chosen over a dense array, a downward scan and a heap by `benchmarks/book.py` at 6707a5f.
     """
 
     __slots__ = ("_size", "_words", "_summary")
@@ -176,28 +176,9 @@ class OrderBook:
         return self.yes.best()
 
     @property
-    def best_no_bid(self) -> int | None:
-        return self.no.best()
-
-    @property
     def best_yes_ask(self) -> int | None:
         bid = self.no.best()
         return None if bid is None else PRICE_SCALE - bid
-
-    @property
-    def best_no_ask(self) -> int | None:
-        bid = self.yes.best()
-        return None if bid is None else PRICE_SCALE - bid
-
-    @property
-    def yes_bid_size(self) -> int | None:
-        bid = self.yes.best()
-        return None if bid is None else self.yes.size_at(bid)
-
-    @property
-    def yes_ask_size(self) -> int | None:
-        bid = self.no.best()
-        return None if bid is None else self.no.size_at(bid)
 
     @property
     def spread(self) -> int | None:

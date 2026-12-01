@@ -1,5 +1,4 @@
-"""What every strategy is: shared by research, which backtests it, and execution, which
-will run it. Neither of those imports the other; both import this.
+"""What every strategy is. The backtester imports this; this never imports the backtester.
 
 A strategy belongs to one hypothesis family and has a fixed set of named
 configurations, set at pre-registration. Given point-in-time market data, a
@@ -16,13 +15,13 @@ import duckdb
 import pandas as pd
 
 # side: 'yes' | 'no', the contract bought; decision_time: UTC; count in size units, whole
-# contracts (research fills whole contracts only); limit in price units of that contract
+# contracts (backtests fill whole contracts only); limit in price units of that contract
 # (NULL: any price, takers only)
 INTENT_COLUMNS = ["intent_id", "ticker", "side", "decision_time", "count", "limit"]
 
 
 class MarketData(Protocol):
-    """Point-in-time market data (research: `research.load.Loader`)."""
+    """Point-in-time market data (in backtests: `backtest.load.Loader`)."""
 
     def trades(self, start: datetime, end: datetime) -> duckdb.DuckDBPyRelation: ...
 
@@ -48,6 +47,6 @@ class Strategy(Protocol):
                 config: dict[str, Any]) -> pd.DataFrame:
         """`INTENT_COLUMNS` for decisions in [start, end), each seeing only what `data`
         shows at its decision time, with unique, non-negative integer intent ids. A window
-        split at a UTC midnight splits them (the research runner evaluates a window in
+        split at a UTC midnight splits them (the backtester evaluates a window in
         parts)."""
         ...

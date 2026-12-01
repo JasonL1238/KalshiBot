@@ -2,8 +2,7 @@
 
 `.env` only ever holds a **read-only** prod key: it signs market-data WebSocket
 connections and read-only account calls. A key that can trade (prod or demo) never goes
-in configuration; order commands take a key path argument from the user. Reading `.env`
-never modifies `os.environ`.
+in configuration. Reading `.env` never modifies `os.environ`.
 """
 
 from __future__ import annotations

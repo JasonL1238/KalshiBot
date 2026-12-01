@@ -28,8 +28,7 @@ What the project is: [README.md](README.md). Each `CLAUDE.md` is a symlink to th
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 git config core.hooksPath .githooks     # once per clone
-pytest -q && ruff check .               # `data` tests skip without DATA_DIR/raw;
-                                        # `slow` tests run only when -m selects them
+pytest -q && ruff check .               # `data` tests skip without DATA_DIR/raw
 ```
 
 For parallel work in a git worktree, give the worktree its own venv and set `DATA_DIR`
@@ -41,18 +40,15 @@ to the main checkout's absolute `data/` path.
 |------|------|
 | `src/kalshibot/cli.py` | `kalshibot` command (typer) |
 | `src/kalshibot/config.py` | Env settings, `data_dir()`, API hosts |
-| [src/kalshibot/kalshi/](src/kalshibot/kalshi/AGENTS.md) | Exchange API: signing, REST, fees, order book |
-| [src/kalshibot/data/](src/kalshibot/data/AGENTS.md) | Data acquisition |
-| [src/kalshibot/strategies/](src/kalshibot/strategies/AGENTS.md) | Strategy types shared by research and execution |
-| [src/kalshibot/research/](src/kalshibot/research/AGENTS.md) | **Section 1:** research calendar, point-in-time loader, the research runner, backtests, validation |
-| [benchmarks/](benchmarks/AGENTS.md) | Execution performance evidence |
-| `tests/` | pytest; `test_repo_hygiene.py` checks attribution, the doc tree, ignores, declared dependencies, append-only ledgers, and layering |
-| `runs/` | Evidence behind docs/ results: each investigation's run outputs and the notes written before each step, one subdirectory each, appended while it runs and left unchanged once documented |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Plan of record and research calendar |
-| [docs/RESEARCH.md](docs/RESEARCH.md) | Venue and API facts, reference repos |
+| [src/kalshibot/kalshi/](src/kalshibot/kalshi/AGENTS.md) | Exchange API: signing, REST, WebSocket, fees, order book |
+| [src/kalshibot/data/](src/kalshibot/data/AGENTS.md) | Data pipeline: backfill and recording |
+| [src/kalshibot/strategies/](src/kalshibot/strategies/AGENTS.md) | Strategies the backtester runs |
+| [src/kalshibot/backtest/](src/kalshibot/backtest/AGENTS.md) | Backtester: calendar, point-in-time loader, runner, fills, engines, validation |
+| `tests/` | pytest, one folder per package; `test_repo_hygiene.py` checks attribution, the doc tree, ignores, declared dependencies, append-only ledgers, and layering |
+| `ledger/` | Trial ledger, append-only |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Plan of record |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | Venue and API facts |
 | [docs/STRATEGIES.md](docs/STRATEGIES.md) | Hypotheses and verdicts |
-| [docs/BACKTESTING.md](docs/BACKTESTING.md) | Backtest and validation method |
-| [docs/EXECUTION.md](docs/EXECUTION.md) | Execution design and benchmarks |
-| [docs/LEARNING.md](docs/LEARNING.md) | Reading list |
+| [docs/BACKTESTING.md](docs/BACKTESTING.md) | Backtest and validation method, research calendar |
 
 `data/` is gitignored. Kalshi's developer agreement forbids redistributing its data.

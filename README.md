@@ -1,40 +1,34 @@
 # KalshiBot
 
-A research and trading system for [Kalshi](https://kalshi.com) prediction markets. It has
-two parts:
+A data pipeline and backtester for [Kalshi](https://kalshi.com) prediction markets.
 
-- **Research.** Which strategies have real edge after fees, in which Kalshi
-  categories? Strategies are tested on point-in-time data at prices you could actually
-  have traded at, with established open-source backtest engines. The results then have
-  to pass pre-registered anti-overfitting tests. Method:
-  [docs/BACKTESTING.md](docs/BACKTESTING.md). Verdicts: [docs/STRATEGIES.md](docs/STRATEGIES.md).
-- **Execution.** The fastest safe way to trade those strategies, chosen by benchmarks.
-  See [docs/EXECUTION.md](docs/EXECUTION.md).
+- **Data** (`src/kalshibot/data/`): Kalshi's reference tables, trade tape and candles
+  backfilled to Parquet, plus a live order-book recorder.
+- **Backtesting** (`src/kalshibot/backtest/`): strategies tested on point-in-time data
+  at prices you could have traded, net of dated fees, then put through pre-registered
+  anti-overfitting gates. Method: [docs/BACKTESTING.md](docs/BACKTESTING.md). Verdicts:
+  [docs/STRATEGIES.md](docs/STRATEGIES.md).
 
-Status and plan: [docs/ROADMAP.md](docs/ROADMAP.md). Setup, code map, and contributor
-rules: [AGENTS.md](AGENTS.md).
+Plan: [docs/ROADMAP.md](docs/ROADMAP.md). Setup, code map and contributor rules:
+[AGENTS.md](AGENTS.md). Venue facts: [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ```bash
 kalshibot markets --series KXHIGHNY      # live top of book for one series
-kalshibot backfill reference             # series, events, markets (no KXMVE combos), fees, incentive programs
+kalshibot backfill reference             # series, events, markets, fees, incentive programs
 kalshibot backfill trades --start YYYY-MM-DD --end YYYY-MM-DD   # trade tape by UTC day
-kalshibot research discover FAMILY       # a family's configurations on discovery, logged
-kalshibot research candles FAMILY        # the quotes its confirmation test needs
-kalshibot research confirm FAMILY        # its one confirmation test (once its window ends)
-kalshibot research report FAMILY         # Tier 2 on that confirmation, again
+kalshibot backtest discover FAMILY       # a family's configurations on discovery, logged
+kalshibot backtest candles FAMILY        # the quotes its confirmation test needs
+kalshibot backtest confirm FAMILY        # its one confirmation test (once its window ends)
+kalshibot backtest report FAMILY         # Tier 2 on that confirmation, again
 ```
 
 Market data uses Kalshi's public endpoints and needs no account. Recording live order
-books needs a read-only prod key in `.env` (see `.env.example`). `kalshibot whoami` checks
-with Kalshi that the key can only read, and `record` refuses any other. Until the key
-exists, `kalshibot record --rest --series KXBTCD --series KXBTC15M` snapshots full books
-keylessly (the crypto series H4 and H11 need; add others as families need them).
-Run the recorder on an always-on machine, in a terminal multiplexer so it outlives the
-window; a failure stays on screen:
+books needs a read-only prod key in `.env` (see `.env.example`); `kalshibot whoami`
+checks with Kalshi that the key can only read, and `record` refuses any other. Without
+a key, `kalshibot record --rest --series KXBTCD` snapshots full books keylessly. Run the
+recorder on an always-on machine inside tmux:
 
 ```bash
 tmux new -d -s record "$PWD/.venv/bin/kalshibot record; echo exited \$?; read"
 tail -f data/raw/ws/coverage.jsonl   # expect "connect", then "subscribed" events
 ```
-
-Background on the venue: [docs/RESEARCH.md](docs/RESEARCH.md).

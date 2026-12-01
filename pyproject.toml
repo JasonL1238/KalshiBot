@@ -1,7 +1,7 @@
 [project]
 name = "kalshibot"
 version = "0.1.0"
-description = "A research and trading system for Kalshi prediction markets"
+description = "A data pipeline and backtester for Kalshi prediction markets"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "hypothesis>=6", "sortedcontainers>=2.4"]
+dev = ["pytest>=8", "ruff>=0.6", "hypothesis>=6"]
 
 [project.scripts]
 kalshibot = "kalshibot.cli:app"
@@ -53,7 +53,6 @@ testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [
     "data: needs local data under DATA_DIR/raw (auto-skipped when absent)",
-    "slow: long-running simulation; skipped unless -m selects slow",
 ]
 # A deprecation attributed to our own modules fails; one attributed to a dependency stays a
 # warning (each regex matches the start of a module name). A warning raised in compiled code

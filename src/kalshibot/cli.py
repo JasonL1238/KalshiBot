@@ -10,24 +10,24 @@ from typing import Annotated
 
 import typer
 
+from kalshibot.backtest import ledger, run
+from kalshibot.backtest.load import Loader
 from kalshibot.config import MARKET_DATA_URL, data_dir, load_data_key
 from kalshibot.data import backfill as bf
 from kalshibot.data.record import open_markets, record_snapshots
 from kalshibot.data.record import record as record_frames
 from kalshibot.kalshi import KalshiClient, KalshiSigner
-from kalshibot.kalshi.client import read_only
+from kalshibot.kalshi.client import public_clients, read_only
 from kalshibot.kalshi.models import PRICE_SCALE
-from kalshibot.research import ledger, run
-from kalshibot.research.load import Loader
 from kalshibot.strategies import FAMILIES
 
-app = typer.Typer(no_args_is_help=True, help="Kalshi research & trading toolkit.")
+app = typer.Typer(no_args_is_help=True, help="Kalshi data pipeline and backtester.")
 
 
 @app.command()
 def markets(series: str = typer.Option("KXHIGHNY", help="Series ticker, e.g. KXHIGHNY")):
     """Show open markets in a series with their live top of book."""
-    with bf.public_clients(1)() as client:
+    with public_clients(1)() as client:
         info = client.get_series(series)
         typer.echo(f"{info['title']}  [{series}]  settles via: "
                    + ", ".join(s["name"] for s in info.get("settlement_sources", [])))
@@ -57,7 +57,7 @@ def backfill_reference():
     """Series, fee changes, events, every market but KXMVE combos (live + historical), and
     the incentive programs."""
     out = bf.kalshi_dir(data_dir())
-    with bf.public_clients(1)() as client:
+    with public_clients(1)() as client:
         for step in (bf.backfill_series, bf.backfill_fee_changes, bf.backfill_markets,
                      bf.backfill_events, bf.backfill_incentive_programs):
             typer.echo(f"{step.__name__} -> {step(client, out)}")
@@ -72,15 +72,15 @@ def backfill_trades(
     """Every trade but KXMVE combos' in [start, end), one Parquet file per finished UTC day.
     Resumable: days already on disk are skipped."""
     paths = bf.backfill_trades(
-        bf.public_clients(workers),
+        public_clients(workers),
         bf.kalshi_dir(data_dir()), date.fromisoformat(start), date.fromisoformat(end),
         workers=workers)
     typer.echo(f"wrote {len(paths)} day files")
 
 
-research_app = typer.Typer(no_args_is_help=True, help="Evaluate a hypothesis family, "
+backtest_app = typer.Typer(no_args_is_help=True, help="Evaluate a hypothesis family, "
                             "recorded in the trial ledger (docs/BACKTESTING.md, Pipeline).")
-app.add_typer(research_app, name="research")
+app.add_typer(backtest_app, name="backtest")
 Family = Annotated[str, typer.Argument(help=f"One of {', '.join(FAMILIES)}")]
 
 
@@ -90,16 +90,16 @@ def _family(name: str):
     return FAMILIES[name], Loader(family=name)
 
 
-@research_app.command("discover")
-def research_discover(family: Family):
+@backtest_app.command("discover")
+def backtest_discover(family: Family):
     """Every configuration on discovery, each recorded in the trial ledger."""
     returns = run.discover(*_family(family))
     for trial in ledger.trials(family)[-returns.shape[1]:]:
         typer.echo(f"{trial['trial']['name']}: {trial['summary']}")
 
 
-@research_app.command("candles")
-def research_candles(
+@backtest_app.command("candles")
+def backtest_candles(
     family: Family,
     workers: int = typer.Option(2, help="Markets fetched in parallel, sharing the read budget"),
 ):
@@ -108,8 +108,8 @@ def research_candles(
     typer.echo(f"wrote {run.fetch_candles(strategy, loader, workers)} candle files")
 
 
-@research_app.command("confirm")
-def research_confirm(family: Family):
+@backtest_app.command("confirm")
+def backtest_confirm(family: Family):
     """The family's one confirmation test (it can't be repeated), then its Tier-2 report."""
     strategy, loader = _family(family)
     verdict = run.confirm(strategy, loader)
@@ -122,12 +122,12 @@ def research_confirm(family: Family):
         typer.echo(f"Tier 2: {run.report(strategy, loader)}")
     except Exception:
         typer.echo(f"The verdict is recorded; its Tier-2 report failed. Rerun it with "
-                   f"`kalshibot research report {family}`.", err=True)
+                   f"`kalshibot backtest report {family}`.", err=True)
         raise
 
 
-@research_app.command("report")
-def research_report(family: Family):
+@backtest_app.command("report")
+def backtest_report(family: Family):
     """The Tier-2 report on the family's confirmation again (it can't change the verdict)."""
     typer.echo(run.report(*_family(family)))
 
@@ -167,12 +167,12 @@ def record(
     signer = None if rest else _read_only_signer()
 
     def universe() -> list[str]:
-        with bf.public_clients(1)() as client:
+        with public_clients(1)() as client:
             return [m["ticker"] for m in open_markets(client, series)]
 
     async def main() -> None:
         if rest:
-            job = record_snapshots(bf.public_clients(1, max_retries=0), series,
+            job = record_snapshots(public_clients(1, max_retries=0), series,
                                    data_dir() / "raw" / "rest", every)
         else:
             job = record_frames(signer, universe, data_dir() / "raw" / "ws",

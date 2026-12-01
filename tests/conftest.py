@@ -6,10 +6,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from kalshibot.backtest.load import Loader
 from kalshibot.config import data_dir
 from kalshibot.data import backfill as bf
 from kalshibot.kalshi import KalshiClient
-from kalshibot.research.load import Loader
 
 T = lambda s: pd.Timestamp(s, tz="UTC")  # noqa: E731
 
@@ -26,16 +26,13 @@ def mock_client():
 
 
 def pytest_collection_modifyitems(config, items):
-    """Skip `data` tests without local data (e.g. in CI) and `slow` tests unless -m asks."""
+    """Skip `data` tests without local data (e.g. in CI)."""
     raw = data_dir() / "raw"
-    skips = {}
-    if not raw.exists():
-        skips["data"] = pytest.mark.skip(reason=f"no local data under {raw}")
-    if "slow" not in (config.getoption("markexpr") or ""):
-        skips["slow"] = pytest.mark.skip(reason="slow; run with -m slow")
+    if raw.exists():
+        return
+    skip = pytest.mark.skip(reason=f"no local data under {raw}")
     for item in items:
-        for marker, skip in skips.items():
-            if item.get_closest_marker(marker):
+        if item.get_closest_marker("data"):
                 item.add_marker(skip)
 
 

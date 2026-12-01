@@ -39,10 +39,6 @@ class KalshiSigner:
         # The PEM header doesn't reliably tell you the key type; the parsed object does.
         return cls(key_id, serialization.load_pem_private_key(pem, password=None))
 
-    @property
-    def key_type(self) -> str:
-        return "ed25519" if isinstance(self._key, ed25519.Ed25519PrivateKey) else "rsa"
-
     def sign(self, message: bytes) -> str:
         if isinstance(self._key, ed25519.Ed25519PrivateKey):
             signature = self._key.sign(message)

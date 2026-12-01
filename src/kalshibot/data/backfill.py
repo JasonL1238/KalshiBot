@@ -13,9 +13,9 @@
 
 Prices and sizes are the fixed-point units of kalshi.models; times are UTC. KXMVE combo
 rows are dropped from every table (`is_combo`); other combos stay
-(`research.load.NON_MVE_COMBO`). Each row records when it was observed (`fetched_at`).
+(`backtest.load.NON_MVE_COMBO`). Each row records when it was observed (`fetched_at`).
 Columns such as `result`, `close_time` (which moves on early close), and `volume` are
-only final after settlement; research/load.py decides what is visible when. API
+only final after settlement; backtest/load.py decides what is visible when. API
 behaviors relied on here are in docs/RESEARCH.md §1.
 """
 
@@ -35,7 +35,6 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from kalshibot.config import MARKET_DATA_URL, READ_BUDGET
 from kalshibot.kalshi import KalshiClient
 from kalshibot.kalshi.models import optional_units, price_units, size_units
 
@@ -51,13 +50,6 @@ def is_combo(ticker: str) -> bool:
 
 def kalshi_dir(data_dir: Path) -> Path:
     return data_dir / "raw" / "kalshi"
-
-
-def public_clients(workers: int, **options) -> Callable[[], KalshiClient]:
-    """Clients for `workers` parallel fetchers that together stay within the API's read
-    budget (`options`: KalshiClient's, such as max_retries)."""
-    return lambda: KalshiClient(MARKET_DATA_URL, min_interval=workers / READ_BUDGET,
-                                **options)
 
 
 def _write(rows: Iterable[dict[str, Any]], path: Path, schema: pa.Schema) -> Path:
