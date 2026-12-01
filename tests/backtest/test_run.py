@@ -450,8 +450,8 @@ def test_a_window_is_evaluated_a_month_at_a_time_as_if_whole(market, monkeypatch
     def seen(data, a, b, config):  # nothing from the end of its part on
         calls.append((a, b))
         far = b + timedelta(days=30)
-        assert data.trades(a, far).aggregate("max(created_time)").fetchone()[0] < b
-        assert data.markets(far).aggregate("max(created_time)").fetchone()[0] < b
+        assert data.trades(a, far).aggregate("max(created_time)").fetchall()[0][0] < b
+        assert data.markets(far).aggregate("max(created_time)").fetchall()[0][0] < b
         return intents(data, a, b, config)
 
     monkeypatch.setattr(strategy, "intents", seen)

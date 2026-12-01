@@ -169,7 +169,7 @@ class Loader:
         return self._con.sql(
             "SELECT least(min(m), min(e)) FROM (SELECT min(fetched_at) AS m FROM "
             f"read_parquet({_sql(self._parquet('markets'))})), (SELECT min(fetched_at) AS e "
-            f"FROM read_parquet({_sql(self._parquet('events'))}))").fetchone()[0]
+            f"FROM read_parquet({_sql(self._parquet('events'))}))").fetchall()[0][0]
 
     def fingerprint(self, windows: list[tuple[datetime, datetime]],
                     candles: pd.DataFrame | None = None) -> str:

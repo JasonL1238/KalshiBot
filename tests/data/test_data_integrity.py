@@ -34,7 +34,7 @@ def test_becker_archive_is_the_pinned_one():
     if not list(BECKER.parent.glob("*.parquet")):
         pytest.skip("Becker dataset not downloaded")
     count, last = connect().sql(
-        f"SELECT count(*), max(created_time) FROM read_parquet('{BECKER}')").fetchone()
+        f"SELECT count(*), max(created_time) FROM read_parquet('{BECKER}')").fetchall()[0]
     assert count == 72_134_741
     assert last.astimezone(UTC) == datetime(2025, 11, 25, 22, 0, 15, 194245, tzinfo=UTC)
     assert BECKER_END == datetime.combine(last.astimezone(UTC).date() + timedelta(1),
@@ -72,13 +72,13 @@ def test_becker_is_an_exact_subset_of_the_api_tape_missing_only_whole_markets():
                count(*) FILTER (WHERE a.trade_id IS NOT NULL AND (a.ticker <> b.ticker
                    OR a.yes_price <> b.yes_price OR a.count <> b.count
                    OR a.taker_side <> b.taker_side OR a.created_time <> b.created_time))
-        FROM becker b LEFT JOIN api a USING (trade_id)""").fetchone()
+        FROM becker b LEFT JOIN api a USING (trade_id)""").fetchall()[0]
     in_known_markets, only_api, only_api_markets, api_total = con.sql("""
         SELECT count(*) FILTER (WHERE b.trade_id IS NULL
                                 AND a.ticker IN (SELECT ticker FROM becker_markets)),
                count(*) FILTER (WHERE b.trade_id IS NULL),
                count(DISTINCT a.ticker) FILTER (WHERE b.trade_id IS NULL), count(*)
-        FROM api a LEFT JOIN becker b USING (trade_id)""").fetchone()
+        FROM api a LEFT JOIN becker b USING (trade_id)""").fetchall()[0]
     assert missing_from_api == 0 and differing == 0, (missing_from_api, differing)
     assert in_known_markets == 0, f"{in_known_markets} trades dropped within Becker's markets"
     # the gap RESEARCH §1 reports
@@ -94,7 +94,7 @@ def test_every_trade_has_a_market():
         WITH t AS (SELECT ticker, count(*) AS n
                    FROM read_parquet({api_files(days)}, hive_partitioning = false) GROUP BY ALL)
         SELECT coalesce(sum(n) FILTER (WHERE m.ticker IS NULL), 0), sum(n)
-        FROM t LEFT JOIN read_parquet('{API}/markets.parquet') m USING (ticker)""").fetchone()
+        FROM t LEFT JOIN read_parquet('{API}/markets.parquet') m USING (ticker)""").fetchall()[0]
     assert orphans == 0, f"{orphans} of {total} trades have no row in markets.parquet"
 
 
