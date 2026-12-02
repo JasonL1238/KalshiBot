@@ -50,6 +50,25 @@ def size_units(text: str) -> int:
     return _fixed(text, 2)
 
 
+def money_units(text: str) -> int:
+    """A dollar amount in micro-dollars, "0.3400" -> 340_000 (fees, balances, costs)."""
+    return _fixed(text, 6)
+
+
+def price_text(price: int) -> str:
+    """The dollar string for a price, 5600 -> "0.5600": what `price_units` parses."""
+    if not 0 <= price <= PRICE_SCALE:
+        raise ValueError(f"price {price} outside 0..{PRICE_SCALE}")
+    return f"{price // PRICE_SCALE}.{price % PRICE_SCALE:04d}"
+
+
+def size_text(size: int) -> str:
+    """The string for an unsigned size, 6104 -> "61.04": what `size_units` parses."""
+    if size < 0:
+        raise ValueError(f"size {size} is negative")
+    return f"{size // SIZE_SCALE}.{size % SIZE_SCALE:02d}"
+
+
 def optional_units(parse: Callable[[str], int], value: str | None) -> int | None:
     """`parse(value)`, or None for an absent API field (None or "")."""
     return None if value is None or value == "" else parse(value)

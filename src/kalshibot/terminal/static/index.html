@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KalshiBot Terminal</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-account="paper">
+<header id="top">
+  <div class="brand">KALSHIBOT<span> TERMINAL</span></div>
+  <div id="mode" role="group" aria-label="Account">
+    <button type="button" data-account="paper" title="Simulated fills on real books. Nothing is sent to Kalshi.">PAPER</button>
+    <button type="button" data-account="live">LIVE</button>
+  </div>
+  <div id="banner" role="status"></div>
+  <dl id="summary"></dl>
+  <div id="clock"></div>
+</header>
+
+<form id="cmd" autocomplete="off">
+  <label for="command">&gt;</label>
+  <input id="command" spellcheck="false" autocapitalize="off"
+         placeholder="Ticker, series or search words, then Enter   ·   POS  ORD  FILLS  TRADES  PERF  PAPER  LIVE  RESET  HELP">
+  <output id="msg" for="command"></output>
+</form>
+
+<main>
+  <section class="panel" aria-label="Markets">
+    <h2>WATCHLIST</h2>
+    <div id="watch" class="scroll"></div>
+    <h2 id="results-title">FIND MARKETS</h2>
+    <div id="results" class="scroll"></div>
+  </section>
+
+  <section class="panel" aria-label="Market">
+    <h2 id="market-title">MARKET</h2>
+    <div id="market-meta"></div>
+    <div id="market-body">
+      <div id="book" aria-label="Order book"></div>
+      <div id="chart-box">
+        <div class="chart-bar">
+          <div id="legend"></div>
+          <div id="range" role="group" aria-label="Chart range">
+            <button type="button" data-hours="6">6H</button>
+            <button type="button" data-hours="24">24H</button>
+            <button type="button" data-hours="168">7D</button>
+            <button type="button" data-hours="720">30D</button>
+          </div>
+        </div>
+        <div class="plot"><canvas id="price-chart" role="img" aria-label="Bid, ask and last trade over time"></canvas></div>
+      </div>
+      <div id="tape" class="scroll" aria-label="Recent trades"></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Order ticket">
+    <h2 id="ticket-title">ORDER TICKET</h2>
+    <form id="order" autocomplete="off">
+      <div id="ticket-market" class="muted"></div>
+      <div class="pair">
+        <div class="seg" role="group" aria-label="Action">
+          <button type="button" data-action="buy">BUY</button>
+          <button type="button" data-action="sell">SELL</button>
+        </div>
+        <div class="seg" role="group" aria-label="Contract">
+          <button type="button" data-contract="yes">YES</button>
+          <button type="button" data-contract="no">NO</button>
+        </div>
+      </div>
+      <div class="pair">
+        <label>Limit price (¢)
+          <input id="price" inputmode="decimal" placeholder="e.g. 56">
+        </label>
+        <label>Contracts
+          <input id="qty" inputmode="numeric" value="10">
+        </label>
+      </div>
+      <div class="quick" role="group" aria-label="Set the price from the book">
+        <button type="button" data-quick="bid">BID</button>
+        <button type="button" data-quick="mid">MID</button>
+        <button type="button" data-quick="ask">ASK</button>
+      </div>
+      <label>Time in force
+        <select id="tif">
+          <option value="good_till_canceled">GTC · rest until canceled</option>
+          <option value="immediate_or_cancel">IOC · fill now, drop the rest</option>
+          <option value="fill_or_kill">FOK · all now or nothing</option>
+        </select>
+      </label>
+      <label class="check"><input id="post" type="checkbox"> Post only (never take)</label>
+      <dl id="preview"></dl>
+      <button id="send" type="submit" disabled>SEND</button>
+      <div id="held"></div>
+    </form>
+  </section>
+
+  <section id="blotter" class="panel" aria-label="Account">
+    <nav id="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="positions">POSITIONS</button>
+      <button type="button" role="tab" data-tab="orders">ORDERS</button>
+      <button type="button" role="tab" data-tab="fills">FILLS</button>
+      <button type="button" role="tab" data-tab="trades">CLOSED TRADES</button>
+      <button type="button" role="tab" data-tab="perf">PERFORMANCE</button>
+    </nav>
+    <div id="tab" class="scroll"></div>
+  </section>
+</main>
+
+<dialog id="dialog">
+  <form method="dialog">
+    <h3 id="dialog-title"></h3>
+    <div id="dialog-body"></div>
+    <menu>
+      <button value="cancel" id="dialog-no">Cancel</button>
+      <button value="ok" id="dialog-yes"></button>
+    </menu>
+  </form>
+</dialog>
+<div id="tip" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

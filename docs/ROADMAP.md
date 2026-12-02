@@ -1,8 +1,9 @@
 # Roadmap
 
 Current focus: a reliable Kalshi data pipeline and honest backtests. Whether a strategy
-makes money is a result to measure, not an assumption. Execution (order engine, risk,
-latency) waits until a family is validated.
+makes money is a result to measure, not an assumption. Automated execution (order
+engine, risk, latency) waits until a family is validated; the terminal
+([README](../README.md#terminal)) is for trading by hand, on paper or live.
 
 ## Next
 
@@ -17,6 +18,12 @@ Backtester:
 - Queue-model maker fills from recorded books, calibrated on real fills.
 - Latency as a pre-registered parameter: PnL against latency, a negative-latency canary,
   a time-shift placebo.
+
+Terminal:
+- Calibrate the paper fill model on real fills once there are some, with the queue-model
+  maker fills above.
+- Stream books over the WebSocket instead of polling REST, if the REST poll proves
+  too coarse.
 
 Data:
 - Loaders honor the recorder's coverage log.

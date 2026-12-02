@@ -81,6 +81,31 @@ WebSocket handshakes are signed even for public channels.
   "Associated Markets" key, and the loader drops them (`backtest.load.NON_MVE_COMBO`).
 - **No market orders** since 2026-02-11, which may have made deep sweeps rarer.
 
+### Orders and the account (docs read 2026-12-01; reads ✅ on our account, writes untried)
+- Orders are V2 only: `POST /portfolio/events/orders` and
+  `DELETE /portfolio/events/orders/{id}?market_ticker=…` (the ticker routes the cancel
+  to the order's exchange shard). The V1 writes under `/portfolio/orders` return 410;
+  `GET /portfolio/orders` still lists orders.
+- One YES book: `side` is `bid` (buy YES) or `ask` (sell YES, which is buying NO at
+  1 − price), `price` is always the YES price, `count` and `price` are strings.
+  `time_in_force` (`good_till_canceled`, `immediate_or_cancel`, `fill_or_kill`) and
+  `self_trade_prevention_type` are required. `post_only` needs GTC; `reduce_only` needs
+  IOC. Fills and orders report `book_side` and `outcome_side` (`bid` ≡ `yes`).
+- A 201 means accepted, not resting: read `fill_count` and `remaining_count`. A
+  `post_only` cross is a 400 and a short `fill_or_kill` a 409. After a 408, a 5xx or a
+  dropped connection the outcome is unknown: look the order up, never resend blindly. A
+  `client_order_id` rejects a duplicate only while the first order is open.
+- ✅ The account's history is archived with the market: fills before the cutoff are
+  only in `/historical/fills`, archived markets 404 on `/markets/{ticker}` and are
+  served by `/historical/markets` (also `?tickers=`), and `/portfolio/settlements`
+  drops them with no archive. A market's own `settlement_value_dollars` and
+  `settlement_ts` give the payout instead.
+- ✅ Replaying our 33 fills with average-cost accounting and those payouts
+  (`terminal/portfolio.py`) reproduces `realized_pnl_dollars` and `fees_paid_dollars`
+  of `/historical/positions` in all 19 markets, to the micro-dollar (2026-12-01).
+- Balances are per exchange shard (`GET /exchange/status` lists four); an order on a
+  shard never funded is refused.
+
 ### Fees
 - Mechanics: `kalshi/fees.py`; which terms applied when: `kalshi/fee_history.py`. Read
   `fee_type` and `fee_multiplier` from `GET /series`; never hard-code them.

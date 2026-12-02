@@ -7,9 +7,12 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from kalshibot.kalshi.models import (
     BookSide,
     OrderBook,
+    money_units,
     on_tick,
     optional_units,
+    price_text,
     price_units,
+    size_text,
     size_units,
 )
 
@@ -46,7 +49,21 @@ def test_floats_rejected():
 
 @given(st.integers(0, 10_000))
 def test_price_round_trip(units):
-    assert price_units(f"{units // 10_000}.{units % 10_000:04d}") == units
+    assert price_units(price_text(units)) == units
+
+
+@given(st.integers(0, 10**9))
+def test_size_round_trip(units):
+    assert size_units(size_text(units)) == units
+
+
+def test_text_and_money():
+    assert (price_text(5600), size_text(6104), size_text(1000)) == ("0.5600", "61.04", "10.00")
+    assert (money_units("0.3400"), money_units("10.006600"), money_units("-1.5")) == (
+        340_000, 10_006_600, -1_500_000)
+    for bad in (lambda: price_text(10_001), lambda: price_text(-1), lambda: size_text(-1)):
+        with pytest.raises(ValueError):
+            bad()
 
 
 def test_tick_grid():

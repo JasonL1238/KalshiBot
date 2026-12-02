@@ -20,7 +20,9 @@ What the project is: [README.md](README.md). Each `CLAUDE.md` is a symlink to th
    correctness/rigor and one for leanness/structure. Fix material findings and
    re-review, up to 3 rounds, then escalate to the user.
 6. Use subagents only when they save time or context, never for small tasks.
-7. Agents never place orders, on demo or prod. Order commands are for the user to run.
+7. Agents never place orders, on demo or prod. Order commands are for the user to run:
+   the terminal sends live orders only with `KALSHIBOT_ALLOW_ORDERS=1`, which
+   `.claude/settings.json` denies to agents' shells.
 
 ## Setup
 
@@ -44,6 +46,7 @@ to the main checkout's absolute `data/` path.
 | [src/kalshibot/data/](src/kalshibot/data/AGENTS.md) | Data pipeline: backfill and recording |
 | [src/kalshibot/strategies/](src/kalshibot/strategies/AGENTS.md) | Strategies the backtester runs |
 | [src/kalshibot/backtest/](src/kalshibot/backtest/AGENTS.md) | Backtester: calendar, point-in-time loader, runner, fills, engines, validation |
+| [src/kalshibot/terminal/](src/kalshibot/terminal/AGENTS.md) | Trading terminal: paper and live accounts, accounting, the local page |
 | `tests/` | pytest, one folder per package; `test_repo_hygiene.py` checks attribution, the doc tree, ignores, declared dependencies, append-only ledgers, and layering |
 | `ledger/` | Trial ledger, append-only |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Plan of record |

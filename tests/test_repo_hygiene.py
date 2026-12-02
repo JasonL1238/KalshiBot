@@ -24,9 +24,12 @@ AI_LINE = re.compile("|".join(f"(?:{p})" for p in _patterns("ai-attribution.txt"
 LINK = re.compile(r"\]\(([^)#\s]+)")
 MAP_ROW = re.compile(r"^\|\s*\[?`?([^`|\]\s]+)`?\]?", re.M)  # first cell of a table row
 LAYERS = {  # package -> packages it must never import (directly or transitively)
-    "kalshibot.kalshi": ("kalshibot.data", "kalshibot.strategies", "kalshibot.backtest"),
-    "kalshibot.data": ("kalshibot.strategies", "kalshibot.backtest"),
-    "kalshibot.strategies": ("kalshibot.data", "kalshibot.backtest"),
+    "kalshibot.kalshi": ("kalshibot.data", "kalshibot.strategies", "kalshibot.backtest",
+                         "kalshibot.terminal"),
+    "kalshibot.data": ("kalshibot.strategies", "kalshibot.backtest", "kalshibot.terminal"),
+    "kalshibot.strategies": ("kalshibot.data", "kalshibot.backtest", "kalshibot.terminal"),
+    "kalshibot.backtest": ("kalshibot.terminal",),
+    "kalshibot.terminal": ("kalshibot.data", "kalshibot.strategies", "kalshibot.backtest"),
 }
 
 

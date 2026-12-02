@@ -48,8 +48,11 @@ def data_key(monkeypatch, mock_client):
                 {"api_key_id": listed["id"], "name": "data", "scopes": listed["scopes"]}]})
         return httpx.Response(200, json={"balance": 0})
 
-    monkeypatch.setattr(cli, "KalshiClient", lambda url, signer: mock_client(handler,
-                                                                             signer=signer))
+    def client(url, signer, **options):
+        listed["options"] = options
+        return mock_client(handler, signer=signer, **options)
+
+    monkeypatch.setattr(cli, "KalshiClient", client)
     return listed
 
 
@@ -77,6 +80,63 @@ def test_a_key_kalshi_does_not_list_is_refused(data_key):
     data_key["id"] = "someone else's"
     out = CliRunner().invoke(cli.app, ["whoami"])
     assert out.exit_code != 0 and "Couldn't confirm" in out.output
+
+
+@pytest.fixture
+def launched(monkeypatch, tmp_path):
+    """Run `kalshibot terminal …` with the server stubbed out; returns what it would serve."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv(cli.ALLOW_ORDERS, raising=False)
+    served = []
+    monkeypatch.setattr(cli, "serve", lambda terminal, *rest: served.append(terminal))
+
+    def run(*args):
+        out = CliRunner().invoke(cli.app, ["terminal", "--no-browser", *args])
+        return out, served[0] if served else None
+    return run
+
+
+def test_the_terminal_reads_the_live_account_but_cannot_trade_it_by_default(data_key, launched):
+    out, terminal = launched()
+    assert out.exit_code == 0
+    assert terminal.live is not None and not terminal.live.can_trade
+    assert "Live orders are off" in terminal.live_note
+    assert terminal.paper.cash() == 1_000_000_000 and terminal.paper.path.exists()
+
+
+def test_the_terminal_runs_paper_only_without_a_usable_data_key(data_key, launched):
+    data_key["scopes"] = ["read", "write"]  # .env must never hold a key that can trade
+    out, terminal = launched("--paper-cash", "50")
+    assert out.exit_code == 0 and terminal.live is None
+    assert "not read-only" in terminal.live_note and terminal.paper.cash() == 50_000_000
+
+
+def test_live_orders_need_a_trading_key_and_the_users_own_go_ahead(
+        data_key, launched, monkeypatch, tmp_path):
+    key = tmp_path / "trade.pem"
+    key.write_bytes(ed25519.Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    args = ["--trade-key-id", "other", "--trade-key-path", str(key), "--max-order", "25"]
+    out, terminal = launched(*args)  # the key alone arms nothing
+    assert out.exit_code != 0 and cli.ALLOW_ORDERS in out.output and terminal is None
+    assert launched("--trade-key-id", "other")[0].exit_code != 0  # half a key
+
+    monkeypatch.setenv(cli.ALLOW_ORDERS, "1")
+    out, terminal = launched("--trade-key-id", "mine", "--trade-key-path", str(key))
+    assert out.exit_code != 0 and "read-only" in out.output and terminal is None
+    out, terminal = launched(*args)
+    assert out.exit_code == 0 and terminal.live.can_trade
+    assert terminal.live.max_order == 25_000_000 and terminal.live_note == ""
+    # an order never waits behind a retry or a slow read
+    assert data_key["options"] == {"max_retries": 0, "timeout": 5.0}
+
+
+def test_only_the_live_account_sends_orders():
+    callers = [p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "src").rglob("*.py")
+               if ".create_order(" in p.read_text() or ".cancel_order(" in p.read_text()]
+    assert sorted(callers) == ["src/kalshibot/backtest/engines/replay.py",  # Nautilus's own
+                               "src/kalshibot/terminal/account.py"]
 
 
 def test_commands_load_the_data_key_only_through_the_check():

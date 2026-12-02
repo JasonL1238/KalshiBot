@@ -5,12 +5,15 @@ Design notes:
 - List endpoints are cursor-paginated; `_paginate` hides that behind a generator.
 - GETs are retried with exponential backoff on 429 (rate limited), 5xx, and dropped
   connections. Nothing else is ever retried: a resent order could fill twice.
+- One client may be shared by threads: the throttle hands out request slots under a lock.
 - Kalshi moves settled markets older than a cutoff into `/historical/*` endpoints.
-  `historical_cutoff()` tells you where the split is, so a full backfill reads both.
+  `historical_cutoff()` tells you where the split is, so a full backfill reads both;
+  `get_markets` looks in the archive for what the live endpoint lacks.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterator
 from itertools import batched
@@ -25,7 +28,24 @@ from kalshibot.kalshi.auth import KalshiSigner
 from kalshibot.kalshi.models import OrderBook
 
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
-ORDERBOOKS_MAX = 100  # markets per GET /markets/orderbooks
+ORDERBOOKS_MAX = 100  # markets per GET /markets/orderbooks, and per `tickers` filter
+
+
+def error_detail(error: Exception) -> str:
+    """What Kalshi said about a failed request (`error.code`, message and details, or the
+    same at the top level), else the exception's own text."""
+    if isinstance(error, httpx.HTTPStatusError):
+        try:
+            body = error.response.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            body = body["error"] if isinstance(body.get("error"), dict) else body
+            parts = [str(body[k]) for k in ("code", "message", "details") if body.get(k)]
+            if parts:
+                return f"{error.response.status_code} " + ": ".join(dict.fromkeys(parts))
+        return f"{error.response.status_code} {error.response.reason_phrase}"
+    return f"{type(error).__name__}: {error}"
 
 
 def read_only(scopes: list[str]) -> bool:
@@ -42,10 +62,11 @@ class KalshiClient:
         *,
         max_retries: int = 8,
         min_interval: float = 0.1,
+        timeout: float = 20.0,
     ):
         self._http = httpx.Client(
             base_url=base_url,
-            timeout=20.0,
+            timeout=timeout,
             headers={"User-Agent": f"kalshibot/{__version__}"},
         )
         self._path_prefix = urlparse(base_url).path  # "/trade-api/v2", part of what gets signed
@@ -53,6 +74,7 @@ class KalshiClient:
         self._max_retries = max_retries
         self._min_interval = min_interval
         self._last_request = 0.0
+        self._slots = threading.Lock()
 
     def close(self) -> None:
         self._http.close()
@@ -66,10 +88,12 @@ class KalshiClient:
     # ---- plumbing -------------------------------------------------------------------
 
     def _throttle(self) -> None:
-        wait = self._min_interval - (time.monotonic() - self._last_request)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_request = time.monotonic()
+        with self._slots:  # each caller takes the next slot, `min_interval` after the last
+            now = time.monotonic()
+            slot = max(now, self._last_request + self._min_interval)
+            self._last_request = slot
+        if slot > now:
+            time.sleep(slot - now)
 
     def _request(
         self,
@@ -106,11 +130,12 @@ class KalshiClient:
 
     def _paginate(
         self, path: str, key: str, params: dict[str, Any], *, limit: int = 1000,
-        next_key: str = "cursor",
+        next_key: str = "cursor", auth: bool = False,
     ) -> Iterator[dict[str, Any]]:
         cursor = None
         while True:
-            page = self._request("GET", path, params={**params, "limit": limit, "cursor": cursor})
+            page = self._request("GET", path, auth=auth,
+                                 params={**params, "limit": limit, "cursor": cursor})
             yield from page.get(key) or []
             cursor = page.get(next_key)
             if not cursor:
@@ -130,9 +155,28 @@ class KalshiClient:
         return self._request("GET", "/series/fee_changes",
                              params={"show_historical": "true"})["series_fee_change_arr"]
 
-    def iter_events(self) -> Iterator[dict[str, Any]]:
-        """All events, including settled ones (there is no /historical/events)."""
-        return self._paginate("/events", "events", {}, limit=200)
+    def iter_events(self, *, series_ticker: str | None = None, status: str | None = None,
+                    with_nested_markets: bool = False) -> Iterator[dict[str, Any]]:
+        """Events, settled ones included unless `status` says otherwise (there is no
+        /historical/events); each carries its `markets` with `with_nested_markets`."""
+        return self._paginate("/events", "events", {
+            "series_ticker": series_ticker, "status": status,
+            "with_nested_markets": "true" if with_nested_markets else None}, limit=200)
+
+    def get_event(self, event_ticker: str) -> dict[str, Any]:
+        """One event with its markets under `markets`."""
+        return self._request("GET", f"/events/{event_ticker}",
+                             params={"with_nested_markets": "true"})["event"]
+
+    def get_markets(self, tickers: list[str]) -> list[dict[str, Any]]:
+        """The named markets, whatever their status, archived ones included; unknown
+        tickers are left out."""
+        found: list[dict[str, Any]] = []
+        for path in ("/markets", "/historical/markets"):
+            missing = sorted(set(tickers) - {m["ticker"] for m in found})
+            for chunk in batched(missing, ORDERBOOKS_MAX, strict=False):
+                found += self._paginate(path, "markets", {"tickers": ",".join(chunk)})
+        return found
 
     def iter_markets(
         self,
@@ -168,8 +212,12 @@ class KalshiClient:
         return self._paginate("/incentive_programs", "incentive_programs", {},
                               next_key="next_cursor")
 
-    def iter_trades(self, *, min_ts: int, max_ts: int) -> Iterator[dict[str, Any]]:
-        return self._paginate("/markets/trades", "trades", {"min_ts": min_ts, "max_ts": max_ts})
+    def iter_trades(self, *, min_ts: int | None = None, max_ts: int | None = None,
+                    ticker: str | None = None, page: int = 1000) -> Iterator[dict[str, Any]]:
+        """The public tape, newest first, `page` prints a request; every market's unless
+        `ticker` names one."""
+        return self._paginate("/markets/trades", "trades",
+                              {"min_ts": min_ts, "max_ts": max_ts, "ticker": ticker}, limit=page)
 
     def get_candlesticks(
         self, ticker: str, *, start_ts: int, end_ts: int, period_interval: int,
@@ -206,6 +254,35 @@ class KalshiClient:
 
     def get_balance(self) -> dict[str, Any]:
         return self._request("GET", "/portfolio/balance", auth=True)
+
+    def iter_positions(self, *, ticker: str | None = None) -> Iterator[dict[str, Any]]:
+        """Unsettled markets where the account holds contracts (`ticker`: only that one)."""
+        return self._paginate("/portfolio/positions", "market_positions",
+                              {"count_filter": "position", "ticker": ticker}, auth=True)
+
+    def iter_orders(self, *, status: str | None = None,
+                    ticker: str | None = None) -> Iterator[dict[str, Any]]:
+        """status: resting | canceled | executed."""
+        return self._paginate("/portfolio/orders", "orders",
+                              {"status": status, "ticker": ticker}, auth=True)
+
+    def iter_fills(self, *, min_ts: int | None = None,
+                   historical: bool = False) -> Iterator[dict[str, Any]]:
+        """The account's fills; those before `historical_cutoff()` only with `historical`."""
+        path = "/historical/fills" if historical else "/portfolio/fills"
+        return self._paginate(path, "fills", {"min_ts": min_ts}, auth=True)
+
+    # ---- orders (authenticated; what the answers mean: docs/RESEARCH.md §1, Orders) ---
+
+    def create_order(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Submit a V2 order body (`ticker`, `side`, `count`, `price`, `time_in_force`,
+        `self_trade_prevention_type`, …)."""
+        return self._request("POST", "/portfolio/events/orders", json=order, auth=True)
+
+    def cancel_order(self, order_id: str, ticker: str) -> dict[str, Any]:
+        """Cancel a resting order; `ticker` routes it to the order's exchange shard."""
+        return self._request("DELETE", f"/portfolio/events/orders/{order_id}",
+                             params={"market_ticker": ticker}, auth=True)
 
 
 def public_clients(workers: int, **options) -> Callable[[], KalshiClient]:

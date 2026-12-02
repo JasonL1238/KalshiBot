@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -18,10 +20,15 @@ from kalshibot.data.record import open_markets, record_snapshots
 from kalshibot.data.record import record as record_frames
 from kalshibot.kalshi import KalshiClient, KalshiSigner
 from kalshibot.kalshi.client import public_clients, read_only
-from kalshibot.kalshi.models import PRICE_SCALE
+from kalshibot.kalshi.models import MICROS, PRICE_SCALE
 from kalshibot.strategies import FAMILIES
+from kalshibot.terminal.account import ORDERS_OFF, LiveAccount
+from kalshibot.terminal.markets import Markets
+from kalshibot.terminal.paper import PaperAccount
+from kalshibot.terminal.server import Terminal, serve
 
-app = typer.Typer(no_args_is_help=True, help="Kalshi data pipeline and backtester.")
+app = typer.Typer(no_args_is_help=True,
+                  help="Kalshi data pipeline, backtester and trading terminal.")
 
 
 @app.command()
@@ -194,6 +201,60 @@ def whoami():
     with KalshiClient(MARKET_DATA_URL, _read_only_signer()) as client:
         balance = client.get_balance()
     typer.echo(f"[prod data key] read-only. Balance: {balance}")
+
+
+ALLOW_ORDERS = "KALSHIBOT_ALLOW_ORDERS"
+
+
+def _live_account(key_id: str | None, key_path: Path | None,
+                  max_order: float) -> tuple[LiveAccount | None, str]:
+    """The live account and a note on what it can't do. With a trading key (named on the
+    command line, never in .env) and `ALLOW_ORDERS=1` it can place orders; otherwise it
+    reads through the read-only data key, or is absent if there is none. Its client
+    never retries and gives up after 5 seconds (`LiveAccount`)."""
+    def client(signer: KalshiSigner) -> KalshiClient:
+        return KalshiClient(MARKET_DATA_URL, signer, max_retries=0, timeout=5.0)
+
+    if bool(key_id) != bool(key_path):
+        raise typer.BadParameter("--trade-key-id and --trade-key-path go together")
+    if not key_id:
+        try:
+            signer = _read_only_signer()
+        except SystemExit as e:
+            return None, f"No live account: {e}"
+        return LiveAccount(client(signer)), ORDERS_OFF
+    if os.environ.get(ALLOW_ORDERS) != "1":
+        raise SystemExit(f"A trading key was given, but {ALLOW_ORDERS}=1 is not set. Set it "
+                         "yourself when you mean to trade real money; agents never do.")
+    signed = client(KalshiSigner.from_pem(key_id, key_path.expanduser().read_bytes()))
+    if read_only(signed.key_scopes(key_id)):
+        raise SystemExit("That key is read-only: it can't place orders.")
+    return LiveAccount(signed, can_trade=True, max_order=round(max_order * MICROS)), ""
+
+
+@app.command()
+def terminal(
+    port: int = typer.Option(8787, help="Loopback port to serve the page on"),
+    trade_key_id: Annotated[str | None, typer.Option(
+        help="API key id of a key that can trade, to arm live orders")] = None,
+    trade_key_path: Annotated[Path | None, typer.Option(
+        help="That key's private key file (PEM)")] = None,
+    max_order: float = typer.Option(100, min=0, help="Most one live order may cost, in dollars"),
+    paper_cash: float = typer.Option(1000, min=1, help="Cash a new paper account starts with"),
+    browser: bool = typer.Option(True, help="Open the page in your browser"),
+):
+    """A trading terminal in your browser: positions, orders, fills and performance for a
+    paper account (simulated fills on Kalshi's real books, nothing sent) and for your live
+    account. Live orders need --trade-key-id/--trade-key-path and KALSHIBOT_ALLOW_ORDERS=1;
+    without them the live account is read-only, through the data key in .env."""
+    live, note = _live_account(trade_key_id, trade_key_path, max_order)
+    try:
+        paper = PaperAccount(data_dir() / "terminal" / "paper.sqlite",
+                             round(paper_cash * MICROS))
+    except RuntimeError as e:
+        raise SystemExit(str(e)) from e
+    with public_clients(1)() as client, contextlib.closing(paper):
+        serve(Terminal(Markets(client), paper, live, note), port, browser, typer.echo)
 
 
 if __name__ == "__main__":
