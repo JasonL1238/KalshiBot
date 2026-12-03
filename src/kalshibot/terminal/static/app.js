@@ -154,6 +154,73 @@ function confirmed(title, lines, yes) {
     'close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
 }
 
+// ---- layout --------------------------------------------------------------------------
+
+// A .split bar sizes the pane its data-size names, and a [data-fold] button folds a pane to
+// its header; style.css lays both out from one CSS variable per pane. localStorage keeps it.
+const MIN_PANE = 80, MIN_REST = 160;  // px: the least a drag leaves its pane, and the others
+const saved = stored('layout', {});
+const layout = { sizes: { ...saved.sizes }, folded: Array.isArray(saved.folded) ? saved.folded : [] };
+
+function renderLayout() {
+  for (const bar of document.querySelectorAll('.split')) {
+    const name = bar.dataset.size, folded = layout.folded.includes(name), size = layout.sizes[name];
+    $(name).classList.toggle('folded', folded);
+    bar.title = folded ? 'Restore' : 'Drag to resize · double-click to reset';
+    if (folded || size > 0) document.documentElement.style.setProperty(`--${name}`, folded ? 'auto' : `${size}px`);
+    else document.documentElement.style.removeProperty(`--${name}`);
+  }
+  for (const button of document.querySelectorAll('[data-fold]')) {
+    const open = !layout.folded.includes(button.dataset.fold);
+    button.setAttribute('aria-expanded', String(open));
+    button.title = open ? 'Minimize' : 'Restore';
+  }
+  store('layout', layout);
+}
+
+// A click that folds a pane or resets a bar moves panes under the pointer, so for a moment after
+// one, presses and clicks are dropped: a double-click's next click must not land on what arrived
+// (SEND, say), nor its press focus it.
+let settling = 0;  // performance.now() until which they are dropped
+for (const type of ['mousedown', 'click']) {
+  document.addEventListener(type, (event) => {
+    if (performance.now() >= settling) return;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
+}
+const settle = () => { settling = performance.now() + 500; };
+
+function fold(name, on = !layout.folded.includes(name)) {
+  if (on === layout.folded.includes(name)) return;
+  layout.folded = layout.folded.filter((other) => other !== name).concat(on ? [name] : []);
+  renderLayout();
+  settle();
+}
+
+/** A press on a bar: restore its pane if folded, else size the pane as the pointer moves. */
+function dragBar(event) {
+  const bar = event.target.closest('.split');
+  if (!bar || event.button) return;
+  event.preventDefault();
+  const name = bar.dataset.size, pane = $(name);
+  if (layout.folded.includes(name)) return fold(name, false);
+  const [along, at] = bar.dataset.axis === 'x' ? ['width', 'clientX'] : ['height', 'clientY'];
+  const size = pane.getBoundingClientRect()[along], from = event[at];
+  const most = bar.parentElement.getBoundingClientRect()[along] - MIN_REST;
+  const grow = bar.previousElementSibling === pane ? 1 : -1;  // moving a bar away from its pane grows it
+  bar.setPointerCapture(event.pointerId);
+  bar.classList.add('dragging');
+  bar.onpointermove = (move) => {
+    layout.sizes[name] = Math.round(Math.max(MIN_PANE, Math.min(most, size + grow * (move[at] - from))));
+    renderLayout();
+  };
+  bar.onlostpointercapture = () => {
+    bar.onpointermove = null;
+    bar.classList.remove('dragging');
+  };
+}
+
 // ---- top bar -------------------------------------------------------------------------
 
 function renderTop() {
@@ -223,6 +290,7 @@ const HELP = [
   ['POS · ORD · FILLS · TRADES · PERF', 'switch the bottom panel'],
   ['PAPER · LIVE', 'switch account'],
   ['RESET', 'start the paper account over'],
+  ['LAYOUT', 'put every panel back'],
   ['/', 'jump to the command line; Esc leaves it'],
 ];
 
@@ -758,6 +826,7 @@ function setAccount(name) {
 function setTab(name) {
   S.tab = name;
   store('tab', name);
+  fold('blotter', false);
   renderTab();
 }
 
@@ -772,6 +841,7 @@ function command(text) {
   if (COMMANDS[word]) setTab(COMMANDS[word]);
   else if (word === 'PAPER' || word === 'LIVE') setAccount(word.toLowerCase());
   else if (word === 'RESET') resetPaper();
+  else if (word === 'LAYOUT') { layout.sizes = {}; layout.folded = []; renderLayout(); }
   else if (word === 'HELP') { S.results = { kind: 'help' }; renderResults(); }
   else lookup(text.trim());
 }
@@ -783,6 +853,20 @@ async function start() {
       'This page needs the link that `kalshibot terminal` printed when it started: it carries the session key.'));
     return;
   }
+  renderLayout();
+  document.addEventListener('pointerdown', dragBar);
+  document.addEventListener('dblclick', (event) => {
+    const bar = event.target.closest('.split');
+    if (!bar) return;
+    delete layout.sizes[bar.dataset.size];
+    renderLayout();
+    settle();
+  });
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-fold]'), head = event.target.closest('.folded > .head');
+    if (button) fold(button.dataset.fold);
+    else if (head) fold(head.parentElement.id, false);
+  });
   $('cmd').addEventListener('submit', (event) => {
     event.preventDefault();
     command($('command').value);
@@ -816,7 +900,11 @@ async function start() {
     if (event.key === '/' && !typing) { event.preventDefault(); $('command').focus(); }
     if (event.key === 'Escape' && typing) document.activeElement.blur();
   });
-  window.addEventListener('resize', () => { drawPrice(); built.delete($('tab')); renderTab(); });
+  // Charts are drawn to their boxes: redraw when the window, a bar or a fold resizes one.
+  new ResizeObserver(drawPrice).observe($('price-chart'));
+  new ResizeObserver(() => {
+    if (S.tab === 'perf') { built.delete($('tab')); renderTab(); }
+  }).observe($('tab'));
 
   try {
     S.status = await api('/api/status');

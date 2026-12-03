@@ -46,7 +46,10 @@ kalshibot terminal
 opens a page on `127.0.0.1` with live books, a chart and the tape for any market, an order
 ticket, and your positions, resting orders, fills, closed trades and performance (win
 rate, profit factor, drawdown, P&L by day and series). Type a series (`KXHIGHNY`), a
-market ticker or search words in the command line; `HELP` lists the rest.
+market ticker or search words in the command line; `HELP` lists the rest. Drag the bar
+between two panels to resize them (double-click it to reset), and minimize a panel with the
+`–` in its header or the book and tape with `BOOK` and `TAPE`; the layout is remembered, and
+`LAYOUT` puts every panel back.
 
 The **PAPER / LIVE** switch in the top bar picks the account everything shows and the
 ticket trades. Every launch starts on PAPER:

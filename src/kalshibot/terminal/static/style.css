@@ -17,6 +17,8 @@
   --ask: #d95926;
   --last: #199e70;
   --accent: var(--paper);
+  /* pane sizes: app.js overrides one once its bar is dragged, or with `auto` while it is folded */
+  --markets: 300px; --ticket: 280px; --blotter: 45vh; --book: 210px; --tape: 250px;
 }
 body[data-account="live"] { --accent: var(--live); }
 
@@ -76,21 +78,40 @@ input, select {
 #msg.error { color: var(--down); }
 #msg.ok { color: var(--up); }
 
-/* ---- panels ---- */
+/* ---- panels ----
+   A .split bar lies between panes and sizes the one its data-size names, through the
+   variable of that name; a .fold button folds its pane to the pane's .head. */
 main {
-  display: grid; gap: 1px; background: var(--line); min-height: 0;
-  grid-template-columns: 300px minmax(0, 1fr) 280px;
-  grid-template-rows: minmax(0, 11fr) minmax(0, 10fr);
+  display: grid; min-height: 0;
+  grid-template-columns: minmax(0, var(--markets)) auto minmax(240px, 1fr) auto minmax(0, var(--ticket));
+  grid-template-rows: minmax(120px, 1fr) auto minmax(0, var(--blotter));
 }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .panel h2 {
+  display: flex; align-items: center; gap: 8px;
   margin: 0; padding: 3px 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em;
   background: var(--raised); color: var(--amber); border-bottom: 1px solid var(--line);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
 }
-#blotter { grid-column: 1 / -1; }
-#watch { flex: 0 1 auto; max-height: 40%; }
+.panel h2 > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#blotter, main > .split[data-axis="y"] { grid-column: 1 / -1; }
+#watch { flex: 0 1 auto; height: var(--watch, auto); max-height: var(--watch, 40%); }
 #results { flex: 1; }
+
+.split { flex: none; background: var(--line); touch-action: none;
+         -webkit-user-select: none; user-select: none; }
+.split[data-axis="x"] { width: 5px; cursor: col-resize; }
+.split[data-axis="y"] { height: 5px; cursor: row-resize; }
+.split:hover, .split.dragging { background: var(--amber); }
+/* A fold button with no label draws its glyph; BOOK and TAPE are lit while shown. */
+.fold { border: 0; background: none; padding: 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.fold:hover, .fold:not(:empty)[aria-expanded="true"] { color: var(--amber); }
+.fold:empty::before { content: "–"; }
+.fold:empty[aria-expanded="false"]::before { content: "+"; }
+.folded > :not(.head) { display: none !important; }  /* over a pane's own display, #order's say */
+.folded > .head { cursor: pointer; }
+.side.folded > .head { flex: 1; writing-mode: vertical-rl; padding: 8px 3px; border: 0; }
+.side.folded .fold { order: -1; }
 
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: 2px 8px; text-align: right; white-space: nowrap; }
@@ -113,9 +134,10 @@ tr.pick { cursor: pointer; }
 #market-meta { display: flex; gap: 16px; padding: 4px 8px; border-bottom: 1px solid var(--line);
                overflow: hidden; white-space: nowrap; }
 #market-meta span b { font-weight: 700; }
-#market-body { flex: 1; display: grid; gap: 1px; background: var(--line); min-height: 0;
-               grid-template-columns: 210px minmax(0, 1fr) 250px; }
-#market-body > * { background: var(--panel); min-height: 0; min-width: 0; }
+#market-body { flex: 1; display: grid; min-height: 0;
+               grid-template-columns: minmax(0, var(--book)) auto minmax(80px, 1fr) auto
+                                      minmax(0, var(--tape)); }
+#market-body > * { min-height: 0; min-width: 0; }
 #book { display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
 .level { display: grid; grid-template-columns: 1fr 1fr; position: relative; padding: 1px 8px; cursor: pointer; }
 .level span { position: relative; text-align: right; }
@@ -128,8 +150,9 @@ tr.pick { cursor: pointer; }
 .level:hover { background: var(--raised); }
 .spread { padding: 3px 8px; color: var(--muted); border-block: 1px solid var(--line); text-align: center; }
 #chart-box { display: flex; flex-direction: column; }
-.chart-bar { display: flex; justify-content: space-between; align-items: center; padding: 3px 8px; }
-#legend { display: flex; gap: 12px; color: var(--muted); white-space: nowrap; }
+.chart-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 8px; }
+#legend { display: flex; gap: 12px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; }
+#range { display: flex; flex: none; }
 .key::before { content: ""; display: inline-block; width: 14px; height: 2px; vertical-align: middle;
                margin-right: 5px; background: var(--key); }
 #range button, #tabs button { border: 0; background: none; color: var(--muted); padding: 2px 6px; }
@@ -155,7 +178,9 @@ tr.pick { cursor: pointer; }
 #held { color: var(--muted); }
 
 /* ---- blotter ---- */
-#tabs { display: flex; background: var(--raised); border-bottom: 1px solid var(--line); }
+#blotter > .head { display: flex; align-items: center; padding-right: 8px;
+                   background: var(--raised); border-bottom: 1px solid var(--line); }
+#tabs { display: flex; flex: 1; }
 #tabs button { padding: 4px 12px; font-weight: 700; letter-spacing: .06em; font-size: 11px; }
 #tabs button[aria-selected="true"] { color: #000; background: var(--amber); }
 #tab { flex: 1; }
@@ -183,9 +208,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; margin: 0; pad
 #tip .muted { margin-left: 8px; }
 
 @media (max-width: 1100px) {
-  main { grid-template-columns: 240px minmax(0, 1fr) 240px; }
-  #market-body { grid-template-columns: 180px minmax(0, 1fr); }
-  #tape { display: none; }
+  :root { --markets: 240px; --ticket: 240px; --book: 180px; }
+  #market-body { grid-template-columns: minmax(0, var(--book)) auto minmax(80px, 1fr); }
+  #tape, [data-size="tape"], [data-fold="tape"] { display: none; }
   .perf { grid-template-columns: 300px minmax(0, 1fr); }
   .perf > :last-child { display: none; }
 }
